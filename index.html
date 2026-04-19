@@ -1,0 +1,1320 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Semantic Spatial</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<style>
+* { margin:0; padding:0; box-sizing:border-box; }
+
+:root {
+  --cyan:   #00d4ff;
+  --purple: #7c3aed;
+  --green:  #10b981;
+  --amber:  #f59e0b;
+  --text:   #e2e8f0;
+  --muted:  #4a5e7a;
+}
+
+html {
+  overflow: hidden;
+  height: 100%;
+}
+
+body {
+  background: #050810;
+  color: var(--text);
+  font-family: 'SF Mono', 'Fira Code', 'Consolas', monospace;
+  overflow: hidden;
+  height: 100%;
+}
+
+/* ── FIXED 3D CANVAS ── */
+#gl {
+  position: fixed;
+  top: 0; left: 0;
+  width: 100vw; height: 100vh;
+  z-index: 0;
+  pointer-events: none;
+}
+
+/* ── SCROLL CONTAINER ── */
+#story {
+  position: relative;
+  z-index: 1;
+  height: 100vh;
+  overflow: hidden;
+}
+
+/* ── SECTION BASE ── */
+.act {
+  height: 100vh;
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  position: absolute;
+  top: 0; left: 0; right: 0;
+  padding: 0 8vw;
+  pointer-events: none;
+  overflow: hidden;
+  opacity: 0;
+  transition: opacity 0.4s ease;
+  pointer-events: none;
+}
+.act.active-section {
+  opacity: 1;
+  pointer-events: auto;
+}
+.act.tall { align-items: center; }
+
+/* ── TEXT CARDS ── */
+.card {
+  max-width: 480px;
+  opacity: 0;
+  transform: translateY(32px);
+  transition: opacity 0.9s ease, transform 0.9s ease;
+  pointer-events: auto;
+}
+.card.visible { opacity: 1; transform: translateY(0); }
+.card.right { margin-left: auto; }
+
+.eyebrow {
+  font-size: 10px;
+  letter-spacing: 3px;
+  text-transform: uppercase;
+  color: var(--cyan);
+  margin-bottom: 14px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.eyebrow::before {
+  content: '';
+  display: inline-block;
+  width: 28px; height: 1px;
+  background: var(--cyan);
+}
+
+h1 {
+  font-size: clamp(38px, 6vw, 72px);
+  font-weight: 800;
+  line-height: 1.05;
+  letter-spacing: -2px;
+  color: #fff;
+  margin-bottom: 20px;
+}
+h1 em { font-style: normal; color: var(--cyan); }
+
+h2 {
+  font-size: clamp(28px, 4vw, 52px);
+  font-weight: 700;
+  line-height: 1.1;
+  letter-spacing: -1px;
+  color: #fff;
+  margin-bottom: 16px;
+}
+h2 em { font-style: normal; color: var(--cyan); }
+h2 .g  { color: var(--green); }
+h2 .p  { color: #a78bfa; }
+h2 .a  { color: var(--amber); }
+
+p.sub {
+  font-size: 15px;
+  color: #7a90b0;
+  line-height: 1.7;
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  font-weight: 400;
+  margin-bottom: 24px;
+}
+
+/* ── DIVIDER / SCROLL HINT ── */
+.scroll-hint {
+  position: absolute;
+  bottom: 40px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 9px;
+  letter-spacing: 3px;
+  text-transform: uppercase;
+  opacity: 0.7;
+  animation: pulse 2.5s infinite;
+}
+.scroll-arrow { width: 12px; height: 12px; border-right: 1px solid var(--muted); border-bottom: 1px solid var(--muted); transform: rotate(45deg); }
+@keyframes pulse { 0%,100%{opacity:0.4} 50%{opacity:0.9} }
+
+/* ── STAT CHIPS ── */
+.chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+.chip {
+  padding: 5px 12px;
+  border-radius: 20px;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+  border: 1px solid;
+}
+.chip.c { border-color: rgba(0,212,255,0.3); color: var(--cyan); background: rgba(0,212,255,0.06); }
+.chip.g { border-color: rgba(16,185,129,0.3); color: var(--green); background: rgba(16,185,129,0.06); }
+.chip.p { border-color: rgba(124,58,237,0.3); color: #a78bfa; background: rgba(124,58,237,0.06); }
+.chip.a { border-color: rgba(245,158,11,0.3); color: var(--amber); background: rgba(245,158,11,0.06); }
+
+/* ── CHAT OVERLAY ── */
+#chat-overlay {
+  position: absolute;
+  right: 8vw; top: 50%; transform: translateY(-50%);
+  width: min(380px, 90vw);
+  background: rgba(8,12,24,0.85);
+  border: 1px solid rgba(0,212,255,0.15);
+  border-radius: 12px;
+  backdrop-filter: blur(20px);
+  overflow: hidden;
+  opacity: 0;
+  transition: opacity 0.8s ease;
+  pointer-events: auto;
+  box-shadow: 0 0 60px rgba(0,0,0,0.5), 0 0 30px rgba(0,212,255,0.05);
+}
+#chat-overlay.visible { opacity: 1; }
+.chat-topbar {
+  padding: 10px 14px;
+  border-bottom: 1px solid rgba(0,212,255,0.1);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: rgba(0,0,0,0.3);
+}
+.chat-topbar-dot { width:8px;height:8px;border-radius:50%;background:var(--green);animation:pulse 1.2s infinite; }
+.chat-topbar-label { font-size:10px;color:var(--muted);letter-spacing:2px;text-transform:uppercase; }
+.chat-topbar-label span { color:var(--cyan); }
+.chat-body { padding: 14px; display:flex;flex-direction:column;gap:10px; max-height: 320px; }
+.cmsg {
+  padding: 9px 12px;
+  border-radius: 8px;
+  font-size: 12px;
+  line-height: 1.5;
+  opacity: 0;
+  transform: translateY(8px);
+  transition: opacity 0.5s ease, transform 0.5s ease;
+  font-family: -apple-system, BlinkMacSystemFont, sans-serif;
+}
+.cmsg.show { opacity:1; transform:translateY(0); }
+.cmsg.sys {
+  background: rgba(0,212,255,0.08);
+  border-left: 2px solid var(--cyan);
+  color: #c4d4e8;
+}
+.cmsg.usr {
+  background: rgba(124,58,237,0.12);
+  border-right: 2px solid #7c3aed;
+  color: #d4c4e8;
+  align-self: flex-end;
+  max-width: 85%;
+}
+.cmsg-label { font-size:8px;color:var(--muted);letter-spacing:2px;text-transform:uppercase;margin-bottom:4px; }
+.chat-input-row {
+  padding: 10px 14px;
+  border-top: 1px solid rgba(0,212,255,0.1);
+  display: flex;
+  gap: 8px;
+  background: rgba(0,0,0,0.2);
+}
+.chat-inp {
+  flex:1;
+  background: rgba(255,255,255,0.04);
+  border: 1px solid rgba(0,212,255,0.15);
+  border-radius:6px;
+  padding: 6px 10px;
+  color: var(--text);
+  font-family: inherit;
+  font-size: 11px;
+  outline: none;
+}
+.chat-inp:focus { border-color: var(--cyan); }
+.chat-inp::placeholder { color: var(--muted); }
+.chat-send {
+  background: rgba(0,212,255,0.1);
+  border: 1px solid rgba(0,212,255,0.25);
+  color: var(--cyan);
+  border-radius:6px;
+  padding: 6px 12px;
+  cursor:pointer;
+  font-size:10px;
+  font-family:inherit;
+  font-weight:700;
+  transition: all 0.2s;
+}
+.chat-send:hover { background:rgba(0,212,255,0.2); }
+
+/* ── VIDEO STRIP ── */
+#video-strip {
+  position: absolute;
+  bottom: 12vh;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 10px;
+  opacity: 0;
+  transition: opacity 0.9s ease;
+  pointer-events: auto;
+}
+#video-strip.visible { opacity: 1; }
+.vthumb {
+  width: 130px;
+  height: 82px;
+  border: 1px solid rgba(124,58,237,0.3);
+  border-radius: 6px;
+  overflow: hidden;
+  position: relative;
+  cursor: pointer;
+  transition: border-color 0.2s, transform 0.2s;
+  flex-shrink: 0;
+}
+.vthumb:hover { border-color: #a78bfa; transform: translateY(-3px); }
+.vthumb.active { border-color: #a78bfa; box-shadow: 0 0 16px rgba(124,58,237,0.3); }
+.vthumb canvas { width:100%; height:100%; display:block; }
+.vthumb .vl {
+  position:absolute;bottom:0;left:0;right:0;
+  background:rgba(0,0,0,0.7);
+  font-size:8px;padding:3px 5px;color:var(--muted);
+}
+.vthumb .vd {
+  position:absolute;top:4px;right:4px;
+  font-size:7px;color:var(--amber);
+  background:rgba(0,0,0,0.7);padding:1px 4px;border-radius:2px;
+}
+
+/* ── RL DIAGRAM ── */
+#rl-diagram {
+  position: absolute;
+  right: 8vw; top: 50%; transform: translateY(-50%);
+  width: min(340px, 90vw);
+  opacity: 0;
+  transition: opacity 0.9s ease;
+  pointer-events: none;
+}
+#rl-diagram.visible { opacity: 1; }
+#rl-canvas { width:100%; height:260px; border-radius:8px; border:1px solid rgba(0,212,255,0.1); }
+.rl-stats { display:flex;flex-direction:column;gap:6px;margin-top:10px; }
+.rl-row { display:flex;align-items:center;gap:8px; }
+.rl-label { font-size:9px;color:var(--muted);width:90px;letter-spacing:1px;text-transform:uppercase;flex-shrink:0; }
+.rl-bar { flex:1;height:3px;background:rgba(30,45,70,1);border-radius:2px;overflow:hidden; }
+.rl-fill-anim { height:100%;border-radius:2px;background:var(--cyan); animation:fillUp 2s ease forwards; }
+.rl-val { font-size:9px;color:var(--text);width:30px;text-align:right; }
+@keyframes fillUp { from{width:0} }
+
+/* ── SECTION DIVIDERS ── */
+.step-number {
+  position: absolute;
+  left: 4vw; top: 50%;
+  transform: translateY(-50%);
+  font-size: clamp(80px, 12vw, 160px);
+  font-weight: 900;
+  color: rgba(255,255,255,0.015);
+  letter-spacing: -8px;
+  pointer-events: none;
+  user-select: none;
+}
+
+/* ── PROGRESS BAR ── */
+#progress-bar {
+  position: fixed;
+  left: 20px;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 100;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.pb-dot {
+  width: 6px; height: 6px;
+  border-radius: 50%;
+  background: var(--muted);
+  cursor: pointer;
+  transition: background 0.3s, transform 0.3s;
+}
+.pb-dot.active { background: var(--cyan); transform: scale(1.4); }
+
+/* ── HORIZON LINE ── */
+.horizon {
+  width: 100%;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, rgba(0,212,255,0.3), transparent);
+  position: absolute;
+  left: 0;
+}
+
+/* ── MISC ── */
+.no-select { user-select: none; }
+</style>
+</head>
+<body>
+
+<!-- FIXED 3D CANVAS -->
+<canvas id="gl"></canvas>
+
+<!-- PROGRESS DOTS -->
+<div id="progress-bar">
+  <div class="pb-dot active" onclick="scrollToAct(0)"></div>
+  <div class="pb-dot" onclick="scrollToAct(1)"></div>
+  <div class="pb-dot" onclick="scrollToAct(2)"></div>
+  <div class="pb-dot" onclick="scrollToAct(3)"></div>
+  <div class="pb-dot" onclick="scrollToAct(4)"></div>
+  <div class="pb-dot" onclick="scrollToAct(5)"></div>
+  <div class="pb-dot" onclick="scrollToAct(6)"></div>
+</div>
+
+<!-- STORY SCROLL -->
+<div id="story">
+
+  <!-- ── ACT 0: HERO ── -->
+  <section class="act" id="act0" style="min-height:100vh;align-items:center;">
+    <div class="step-number">01</div>
+    <div class="card" id="card0">
+      <div class="eyebrow">Semantic Spatial</div>
+      <h1>A robot that <em>sees,</em> thinks, and acts.</h1>
+      <p class="sub">World models built from cameras, language, and video. A new layer of machine understanding—from pixel to purpose.</p>
+      <div class="chips">
+        <span class="chip c">Computer Vision</span>
+        <span class="chip p">Sigma 3D</span>
+        <span class="chip g">Semantic Layer</span>
+        <span class="chip a">RL Loop</span>
+      </div>
+    </div>
+    <div class="scroll-hint">
+      <span>scroll</span>
+      <div class="scroll-arrow"></div>
+    </div>
+  </section>
+
+  <!-- ── ACT 1: SEE ── -->
+  <section class="act tall" id="act1">
+    <div class="step-number">02</div>
+    <div class="card" id="card1">
+      <div class="eyebrow">Computer Vision</div>
+      <h2>The room becomes <em>data.</em></h2>
+      <p class="sub">Stereo RGB-D cameras map every surface in real time. Objects are identified, classified, and tracked at 30 frames per second with depth precision to the millimeter.</p>
+      <div class="chips">
+        <span class="chip c">8 objects · 94% avg conf</span>
+        <span class="chip c">Depth: 0.1–8m range</span>
+        <span class="chip c">12ms inference</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- ── ACT 2: SIGMA 3D ── -->
+  <section class="act tall" id="act2">
+    <div class="step-number">03</div>
+    <div class="card right" id="card2">
+      <div class="eyebrow">Sigma 3D · Image-to-Mesh</div>
+      <h2>Every object becomes <em>geometry.</em></h2>
+      <p class="sub">A single RGB image is enough. Sigma 3D reconstructs a full 3D mesh — normals, depth, surface topology — so the robot understands not just where an object is, but how to hold it.</p>
+      <div class="chips">
+        <span class="chip p">847 vertices · 1,692 faces</span>
+        <span class="chip p">Point cloud → mesh</span>
+        <span class="chip p">Surface normals + grip points</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- ── ACT 3: SEMANTIC LAYER ── -->
+  <section class="act tall" id="act3">
+    <div class="step-number">04</div>
+    <div class="card" id="card3">
+      <div class="eyebrow">Semantic World Model</div>
+      <h2>Just <em>tell</em> it what to do.</h2>
+      <p class="sub">Natural language is parsed against the live scene graph. Objects are resolved by type, position, and context. The robot builds an intention from words alone.</p>
+      <div class="chips">
+        <span class="chip g">Scene-grounded NLP</span>
+        <span class="chip g">Object resolution</span>
+        <span class="chip g">Action planning</span>
+      </div>
+    </div>
+
+    <div id="chat-overlay">
+      <div class="chat-topbar">
+        <div class="chat-topbar-dot"></div>
+        <div class="chat-topbar-label">World Model — <span>LIVE</span></div>
+      </div>
+      <div class="chat-body" id="chat-body">
+        <div class="cmsg sys" id="cm0">
+          <div class="cmsg-label">World Model</div>
+          Scene loaded. I can see 8 objects — 2 chairs, 1 table, 3 bottles, 1 box, 1 laptop. All localized in 3D space.
+        </div>
+        <div class="cmsg usr" id="cm1">
+          <div class="cmsg-label">Operator</div>
+          Pick up the bottle nearest to me and put it on the table.
+        </div>
+        <div class="cmsg sys" id="cm2">
+          <div class="cmsg-label">World Model</div>
+          Understood. Nearest bottle at (0.4, 0.9, -0.2)m — generating Sigma 3D mesh now. Querying video dataset for grasp demonstrations...
+        </div>
+        <div class="cmsg sys" id="cm3">
+          <div class="cmsg-label">World Model</div>
+          Found 12 matching demos. Trajectory planned. Table surface confirmed clear. Executing.
+        </div>
+      </div>
+      <div class="chat-input-row">
+        <input class="chat-inp" id="chat-inp" placeholder="Tell the robot what to do..." />
+        <button class="chat-send" onclick="sendChat()">SEND</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ── ACT 4: VIDEO TRAINING ── -->
+  <section class="act tall" id="act4" style="align-items:center;flex-direction:column;justify-content:center;gap:0;">
+    <div class="step-number">05</div>
+    <div class="card" id="card4" style="max-width:600px;text-align:center;">
+      <div class="eyebrow" style="justify-content:center;">Video Dataset · 14,200 frames</div>
+      <h2>It learns by <span class="p">watching.</span></h2>
+      <p class="sub" style="max-width:440px;margin:0 auto 24px;">Human demonstrations become motion priors. Every clip is broken into keyframes, poses, and force signatures — a library of physical knowledge the robot draws from.</p>
+    </div>
+    <div id="video-strip">
+      <div class="vthumb active" id="vt0"><canvas id="vc0"></canvas><div class="vl">pick-up</div><div class="vd">0:42</div></div>
+      <div class="vthumb" id="vt1"><canvas id="vc1"></canvas><div class="vl">place</div><div class="vd">0:31</div></div>
+      <div class="vthumb" id="vt2"><canvas id="vc2"></canvas><div class="vl">push-chair</div><div class="vd">1:04</div></div>
+      <div class="vthumb" id="vt3"><canvas id="vc3"></canvas><div class="vl">open-box</div><div class="vd">0:55</div></div>
+      <div class="vthumb" id="vt4"><canvas id="vc4"></canvas><div class="vl">grasp</div><div class="vd">0:28</div></div>
+    </div>
+  </section>
+
+  <!-- ── ACT 5: ACTION ── -->
+  <section class="act tall" id="act5">
+    <div class="step-number">06</div>
+    <div class="card right" id="card5">
+      <div class="eyebrow">Action Execution</div>
+      <h2>It <em>tries.</em> It measures. It corrects.</h2>
+      <p class="sub">The planned trajectory is executed joint by joint. Camera feedback, IMU data, and torque readings are fused 500 times per second. Deviation triggers real-time correction.</p>
+      <div class="chips">
+        <span class="chip a">500Hz sensor fusion</span>
+        <span class="chip a">Sub-mm positional error</span>
+        <span class="chip a">Camera-in-loop</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- ── ACT 6: REINFORCEMENT LOOP ── -->
+  <section class="act tall" id="act6">
+    <div class="step-number">07</div>
+    <div class="card" id="card6">
+      <div class="eyebrow">Reinforcement Learning</div>
+      <h2>Three signals. <span class="g">One motion.</span></h2>
+      <p class="sub">The camera watches the robot perform. Its output is balanced against joint sensors and the remembered video. A reward signal drives continuous improvement — every attempt makes the next one better.</p>
+      <div class="chips">
+        <span class="chip g">Camera observation</span>
+        <span class="chip g">Sensor state</span>
+        <span class="chip g">Video prior</span>
+      </div>
+    </div>
+
+    <div id="rl-diagram">
+      <canvas id="rl-canvas"></canvas>
+      <div class="rl-stats">
+        <div class="rl-row">
+          <div class="rl-label">Camera feed</div>
+          <div class="rl-bar"><div class="rl-fill-anim" style="width:88%;background:var(--cyan)"></div></div>
+          <div class="rl-val">0.88</div>
+        </div>
+        <div class="rl-row">
+          <div class="rl-label">Sensor state</div>
+          <div class="rl-bar"><div class="rl-fill-anim" style="width:92%;background:#a78bfa;animation-delay:0.3s"></div></div>
+          <div class="rl-val">0.92</div>
+        </div>
+        <div class="rl-row">
+          <div class="rl-label">Video prior</div>
+          <div class="rl-bar"><div class="rl-fill-anim" style="width:76%;background:var(--amber);animation-delay:0.6s"></div></div>
+          <div class="rl-val">0.76</div>
+        </div>
+        <div class="rl-row">
+          <div class="rl-label">RL reward</div>
+          <div class="rl-bar"><div class="rl-fill-anim" style="width:85%;background:var(--green);animation-delay:0.9s"></div></div>
+          <div class="rl-val">+0.85</div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+</div><!-- /story -->
+
+<script>
+// ═══════════════════════════════════════════════════════
+//  THREE.JS SETUP
+// ═══════════════════════════════════════════════════════
+const canvas3d = document.getElementById('gl');
+const renderer = new THREE.WebGLRenderer({ canvas: canvas3d, antialias: true, alpha: false });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 0.9;
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x050810);
+scene.fog = new THREE.FogExp2(0x050810, 0.04);
+
+const camera = new THREE.PerspectiveCamera(52, window.innerWidth / window.innerHeight, 0.1, 120);
+
+// ── Lighting ──
+const ambientLight = new THREE.AmbientLight(0x0a1530, 1.5);
+scene.add(ambientLight);
+
+const keyLight = new THREE.DirectionalLight(0x3060ff, 0.8);
+keyLight.position.set(5, 10, 5);
+keyLight.castShadow = true;
+keyLight.shadow.mapSize.set(1024, 1024);
+scene.add(keyLight);
+
+const fillLight = new THREE.PointLight(0x00d4ff, 3, 25);
+fillLight.position.set(-4, 4, 6);
+scene.add(fillLight);
+
+const rimLight = new THREE.PointLight(0x7c3aed, 2, 20);
+rimLight.position.set(6, 3, -6);
+scene.add(rimLight);
+
+// ── Floor Grid ──
+const gridHelper = new THREE.GridHelper(40, 40, 0x0e1a2e, 0x0a1220);
+gridHelper.position.y = 0;
+scene.add(gridHelper);
+
+const floorGeo = new THREE.PlaneGeometry(40, 40);
+const floorMat = new THREE.MeshStandardMaterial({ color: 0x060b18, roughness: 1, metalness: 0 });
+const floorMesh = new THREE.Mesh(floorGeo, floorMat);
+floorMesh.rotation.x = -Math.PI / 2;
+floorMesh.position.y = -0.01;
+floorMesh.receiveShadow = true;
+scene.add(floorMesh);
+
+// ── Helper: box ──
+function mkBox(w, h, d, color, x, y, z, emissive = 0x000000) {
+  const g = new THREE.BoxGeometry(w, h, d);
+  const m = new THREE.MeshStandardMaterial({ color, roughness: 0.75, metalness: 0.1, emissive, emissiveIntensity: 0.4 });
+  const mesh = new THREE.Mesh(g, m);
+  mesh.position.set(x, y + h/2, z);
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+  return mesh;
+}
+
+// ── Furniture ──
+const furnitureGroup = new THREE.Group();
+
+// Table
+const tTop  = mkBox(3.2, 0.1, 1.4, 0x1e304f, 0, 0.82, 0.3);
+const tL1   = mkBox(0.08, 0.82, 0.08, 0x162240, -1.5, 0, 0.9);
+const tL2   = mkBox(0.08, 0.82, 0.08, 0x162240,  1.5, 0, 0.9);
+const tL3   = mkBox(0.08, 0.82, 0.08, 0x162240, -1.5, 0, -0.3);
+const tL4   = mkBox(0.08, 0.82, 0.08, 0x162240,  1.5, 0, -0.3);
+furnitureGroup.add(tTop, tL1, tL2, tL3, tL4);
+
+// Chair 1 (left)
+const c1s = mkBox(0.85, 0.07, 0.85, 0x1a3058, -3.2, 0.5, 0.5);
+const c1b = mkBox(0.85, 0.9,  0.07, 0x1a3058, -3.2, 0.5 + 0.45, -0.38);
+furnitureGroup.add(c1s, c1b);
+[[-3.55,0,0.85],[-2.85,0,0.85],[-3.55,0,-0.05],[-2.85,0,-0.05]].forEach(([x,y,z]) => {
+  furnitureGroup.add(mkBox(0.07, 0.5, 0.07, 0x12243a, x, y, z));
+});
+
+// Chair 2 (right)
+const c2s = mkBox(0.85, 0.07, 0.85, 0x1a3058, 3.2, 0.5, 0.5);
+const c2b = mkBox(0.85, 0.9,  0.07, 0x1a3058, 3.2, 0.5 + 0.45, -0.38);
+furnitureGroup.add(c2s, c2b);
+[[2.85,0,0.85],[3.55,0,0.85],[2.85,0,-0.05],[3.55,0,-0.05]].forEach(([x,y,z]) => {
+  furnitureGroup.add(mkBox(0.07, 0.5, 0.07, 0x12243a, x, y, z));
+});
+
+// Bottles on table
+const bottleData = [
+  { x: -0.6, color: 0x1a4060 },
+  { x:  0.0, color: 0x2a1a60 },
+  { x:  0.6, color: 0x1a6040 },
+];
+const bottleMeshes = bottleData.map(({ x, color }) => {
+  const b = mkBox(0.14, 0.55, 0.14, color, x, 0.92, 0.1);
+  furnitureGroup.add(b);
+  return b;
+});
+
+// Box on floor
+const floorBox = mkBox(0.7, 0.55, 0.6, 0x2a1a40, 4.5, 0, 2.0);
+furnitureGroup.add(floorBox);
+
+// Laptop on table
+const laptop = mkBox(0.9, 0.04, 0.65, 0x1a2a40, 0.8, 0.92, 0.0);
+const laptopScreen = mkBox(0.88, 0.55, 0.03, 0x1a2a40, 0.8, 1.2, -0.3);
+laptopScreen.rotation.x = -0.4;
+furnitureGroup.add(laptop, laptopScreen);
+
+scene.add(furnitureGroup);
+
+// ── Bounding Box Wireframes ──
+const bboxGroup = new THREE.Group();
+bboxGroup.visible = false;
+scene.add(bboxGroup);
+
+const BBOX_COLORS = [0x00d4ff, 0x00d4ff, 0x10b981, 0xf59e0b, 0xf59e0b, 0xf59e0b, 0xa78bfa, 0xf472b6];
+const BBOX_DATA = [
+  { pos:[-3.2, 0.95, 0.5],  size:[1.1, 1.1, 1.1],  label:'Chair' },
+  { pos:[ 3.2, 0.95, 0.5],  size:[1.1, 1.1, 1.1],  label:'Chair' },
+  { pos:[ 0, 0.87, 0.3],    size:[3.5, 0.5, 1.7],   label:'Table' },
+  { pos:[-0.6, 1.2, 0.1],   size:[0.3, 0.7, 0.3],   label:'Bottle' },
+  { pos:[ 0.0, 1.2, 0.1],   size:[0.3, 0.7, 0.3],   label:'Bottle' },
+  { pos:[ 0.6, 1.2, 0.1],   size:[0.3, 0.7, 0.3],   label:'Bottle' },
+  { pos:[ 4.5, 0.3, 2.0],   size:[0.9, 0.75, 0.8],  label:'Box' },
+  { pos:[ 0.8, 1.15, -0.1], size:[1.0, 0.65, 0.75], label:'Laptop' },
+];
+
+BBOX_DATA.forEach(({ pos, size, label }, i) => {
+  const geo = new THREE.BoxGeometry(...size);
+  const edges = new THREE.EdgesGeometry(geo);
+  const mat = new THREE.LineBasicMaterial({ color: BBOX_COLORS[i], transparent: true, opacity: 0 });
+  const wire = new THREE.LineSegments(edges, mat);
+  wire.position.set(...pos);
+  wire.userData = { label, targetOpacity: 0, delay: i * 0.15 };
+  bboxGroup.add(wire);
+});
+
+// ── Sigma 3D: particle cloud → wireframe ──
+const sigmaGroup = new THREE.Group();
+sigmaGroup.visible = false;
+scene.add(sigmaGroup);
+
+// Particle cloud for chair
+const particleCount = 2000;
+const pPositions = new Float32Array(particleCount * 3);
+const pOriginals = new Float32Array(particleCount * 3);
+// Chair shape approximation
+for (let i = 0; i < particleCount; i++) {
+  const s = i / particleCount;
+  let px, py, pz;
+  if (s < 0.3) { // seat area
+    px = (Math.random() - 0.5) * 1.0;
+    py = 0.5 + Math.random() * 0.15;
+    pz = (Math.random() - 0.5) * 1.0;
+  } else if (s < 0.6) { // back
+    px = (Math.random() - 0.5) * 0.95;
+    py = 0.6 + Math.random() * 1.0;
+    pz = -0.45 + (Math.random() - 0.5) * 0.1;
+  } else { // legs
+    const legX = (Math.floor(Math.random() * 2) - 0.5) * 0.85;
+    const legZ = (Math.floor(Math.random() * 2) - 0.5) * 0.85;
+    px = legX + (Math.random() - 0.5) * 0.1;
+    py = Math.random() * 0.55;
+    pz = legZ + (Math.random() - 0.5) * 0.1;
+  }
+  pOriginals[i*3] = px; pOriginals[i*3+1] = py; pOriginals[i*3+2] = pz;
+  // Start scattered
+  pPositions[i*3]   = (Math.random()-0.5) * 6;
+  pPositions[i*3+1] = Math.random() * 4;
+  pPositions[i*3+2] = (Math.random()-0.5) * 6;
+}
+const pGeo = new THREE.BufferGeometry();
+pGeo.setAttribute('position', new THREE.BufferAttribute(pPositions, 3));
+const pMat = new THREE.PointsMaterial({ color: 0x00d4ff, size: 0.04, transparent: true, opacity: 0, sizeAttenuation: true });
+const particles = new THREE.Points(pGeo, pMat);
+particles.position.set(-3.2, 0, 0.5);
+sigmaGroup.add(particles);
+
+// Wireframe chair mesh
+const chairWireGeo = new THREE.BufferGeometry();
+const chairWireVerts = [];
+// seat
+[[-.45,.5,-.45],[.45,.5,-.45],[.45,.5,.45],[-.45,.5,.45],
+ [-.45,.5,-.45],[.45,.5,.45],[-.45,.5,.45],[.45,.5,-.45]].forEach(v => chairWireVerts.push(...v));
+// back
+[[-.45,.5,-.45],[-.45,1.45,-.45],[.45,1.45,-.45],[.45,.5,-.45],
+ [-.45,1.45,-.45],[.45,1.45,-.45]].forEach(v => chairWireVerts.push(...v));
+// legs
+[[-0.45,0,-0.45],[-0.45,0.5,-0.45],[0.45,0,-0.45],[0.45,0.5,-0.45],
+ [-0.45,0,0.45], [-0.45,0.5,0.45], [0.45,0,0.45], [0.45,0.5,0.45]].forEach(v => chairWireVerts.push(...v));
+chairWireGeo.setAttribute('position', new THREE.Float32BufferAttribute(chairWireVerts, 3));
+const chairWireMat = new THREE.LineBasicMaterial({ color: 0x00d4ff, transparent: true, opacity: 0 });
+const chairWireLines = new THREE.LineSegments(chairWireGeo, chairWireMat);
+chairWireLines.position.set(-3.2, 0, 0.5);
+sigmaGroup.add(chairWireLines);
+
+// ── Robot arm trajectory ──
+const armGroup = new THREE.Group();
+armGroup.visible = false;
+scene.add(armGroup);
+
+// Build arm segments
+function mkCylinder(r, h, color) {
+  const g = new THREE.CylinderGeometry(r, r, h, 8);
+  const m = new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 0.2, roughness: 0.6 });
+  return new THREE.Mesh(g, m);
+}
+function mkJoint(r, color) {
+  const g = new THREE.SphereGeometry(r, 8, 8);
+  const m = new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 0.4, roughness: 0.5 });
+  return new THREE.Mesh(g, m);
+}
+
+const armBase = mkCylinder(0.12, 0.3, 0x223a5a);
+armBase.position.set(1.5, 0.15, 2.5);
+
+const arm1 = mkCylinder(0.07, 1.2, 0x1e3255);
+arm1.position.set(1.5, 0.9, 2.5);
+arm1.rotation.z = -0.4;
+
+const joint1 = mkJoint(0.1, 0x00d4ff);
+joint1.position.set(1.5, 0.3, 2.5);
+
+const arm2 = mkCylinder(0.06, 0.9, 0x1e3255);
+arm2.position.set(1.05, 1.45, 2.5);
+arm2.rotation.z = 0.8;
+
+const joint2 = mkJoint(0.09, 0x00d4ff);
+joint2.position.set(1.1, 1.6, 2.5);
+
+const gripper = new THREE.Group();
+const gL = mkCylinder(0.04, 0.35, 0x00d4ff);
+gL.position.set(0.68, 2.0, 2.5); gL.rotation.z = 0.3;
+const gR = mkCylinder(0.04, 0.35, 0x00d4ff);
+gR.position.set(0.82, 2.0, 2.5); gR.rotation.z = -0.3;
+gripper.add(gL, gR);
+
+armGroup.add(armBase, arm1, joint1, arm2, joint2, gripper);
+
+// Trajectory path (animated line)
+const trajPoints = [
+  new THREE.Vector3(0.75, 2.1, 2.5),
+  new THREE.Vector3(0.3, 2.5, 1.5),
+  new THREE.Vector3(-0.4, 2.2, 0.5),
+  new THREE.Vector3(-0.6, 1.2, 0.1),
+];
+const trajCurve = new THREE.CatmullRomCurve3(trajPoints);
+const trajGeo = new THREE.BufferGeometry().setFromPoints(trajCurve.getPoints(60));
+const trajMat = new THREE.LineBasicMaterial({ color: 0x10b981, transparent: true, opacity: 0 });
+const trajLine = new THREE.Line(trajGeo, trajMat);
+armGroup.add(trajLine);
+
+// Ghost trail sphere
+const ghostSphere = mkJoint(0.08, 0x10b981);
+ghostSphere.material.opacity = 0;
+ghostSphere.material.transparent = true;
+armGroup.add(ghostSphere);
+
+// ── RL Orbs ──
+const rlGroup = new THREE.Group();
+rlGroup.visible = false;
+scene.add(rlGroup);
+
+const orbData = [
+  { color: 0x00d4ff, label:'CAM',    r: 2.2, phase: 0 },
+  { color: 0xa78bfa, label:'SENSOR', r: 2.2, phase: 2.09 },
+  { color: 0xf59e0b, label:'VIDEO',  r: 2.2, phase: 4.18 },
+];
+const orbs = orbData.map(d => {
+  const g = new THREE.SphereGeometry(0.2, 16, 16);
+  const m = new THREE.MeshStandardMaterial({ color: d.color, emissive: d.color, emissiveIntensity: 0.8, transparent:true, opacity:0 });
+  const orb = new THREE.Mesh(g, m);
+  // Glow ring
+  const rg = new THREE.TorusGeometry(0.28, 0.02, 8, 32);
+  const rm = new THREE.MeshBasicMaterial({ color: d.color, transparent:true, opacity:0 });
+  const ring = new THREE.Mesh(rg, rm);
+  orb.add(ring);
+  orb.userData = { phase: d.phase, color: d.color };
+  rlGroup.add(orb);
+  return orb;
+});
+rlGroup.position.set(0, 2.0, 0);
+
+// Connecting lines for RL
+const rlLineGeo = new THREE.BufferGeometry();
+const rlLineMat = new THREE.LineBasicMaterial({ color: 0x00d4ff, transparent: true, opacity: 0 });
+const rlLines = new THREE.Line(rlLineGeo, rlLineMat);
+rlGroup.add(rlLines);
+
+// Center reward orb
+const rewardOrb = mkJoint(0.35, 0x10b981);
+rewardOrb.material.emissiveIntensity = 1.0;
+rewardOrb.material.transparent = true;
+rewardOrb.material.opacity = 0;
+rewardOrb.position.set(0, 0, 0);
+rlGroup.add(rewardOrb);
+
+
+// ═══════════════════════════════════════════════════════
+//  CAMERA ANIMATION KEYFRAMES
+// ═══════════════════════════════════════════════════════
+const camKeyframes = [
+  { pos: new THREE.Vector3(0, 10, 16),   look: new THREE.Vector3(0, 0, 0) },   // 0: hero
+  { pos: new THREE.Vector3(-1, 4, 12),   look: new THREE.Vector3(0, 1, 0) },   // 1: cv
+  { pos: new THREE.Vector3(-5, 3.5, 6),  look: new THREE.Vector3(-1, 1, 0) },  // 2: sigma
+  { pos: new THREE.Vector3(0, 3.5, 10),  look: new THREE.Vector3(0, 1, 0) },   // 3: semantic
+  { pos: new THREE.Vector3(0, 8, 14),    look: new THREE.Vector3(0, 0, 0) },   // 4: training
+  { pos: new THREE.Vector3(3.5, 4, 10),  look: new THREE.Vector3(0, 1, 1) },   // 5: action
+  { pos: new THREE.Vector3(0, 5, 12),    look: new THREE.Vector3(0, 2, 0) },   // 6: RL
+];
+
+let camPos    = camKeyframes[0].pos.clone();
+let camLook   = camKeyframes[0].look.clone();
+let targetPos = camKeyframes[0].pos.clone();
+let targetLook= camKeyframes[0].look.clone();
+
+// ═══════════════════════════════════════════════════════
+//  SCROLL → SECTION MAPPING
+// ═══════════════════════════════════════════════════════
+const actEls = [0,1,2,3,4,5,6].map(i => document.getElementById('act'+i));
+const dots = document.querySelectorAll('.pb-dot');
+
+let currentSection = 0;
+let sigmaT = 0;
+let bboxReveal = 0;
+let trajT = 0;
+let rlT = 0;
+let isTransitioning = false;
+
+// ═══════════════════════════════════════════════════════
+//  SECTION SWITCH
+// ═══════════════════════════════════════════════════════
+function goToSection(i) {
+  i = Math.max(0, Math.min(actEls.length - 1, i));
+  if (i === currentSection) return;
+
+  actEls[currentSection].classList.remove('active-section');
+  currentSection = i;
+  actEls[i].classList.add('active-section');
+
+  targetPos  = camKeyframes[i].pos.clone();
+  targetLook = camKeyframes[i].look.clone();
+  dots.forEach((d, j) => d.classList.toggle('active', j === i));
+
+  // Reveal overlays for this section after short delay
+  document.querySelectorAll('.card, #chat-overlay, #video-strip, #rl-diagram')
+    .forEach(el => el.classList.remove('visible'));
+  setTimeout(() => {
+    actEls[i].querySelectorAll('.card').forEach(el => el.classList.add('visible'));
+    const overlayMap = { 3: '#chat-overlay', 4: '#video-strip', 6: '#rl-diagram' };
+    if (overlayMap[i]) document.querySelector(overlayMap[i]).classList.add('visible');
+  }, 80);
+
+  // 3D state
+  bboxReveal         = i >= 1 ? 1 : 0;
+  bboxGroup.visible  = i >= 1;
+  sigmaGroup.visible = i >= 2;
+  sigmaT             = i >= 2 ? 1 : 0;
+  armGroup.visible   = i >= 5;
+  trajT              = i >= 5 ? 1 : 0;
+  rlGroup.visible    = i >= 6;
+  rlT                = i >= 6 ? 1 : 0;
+
+  if (i === 3 && !chatReady) {
+    chatReady = true;
+    ['cm0','cm1','cm2','cm3'].forEach((id, k) => {
+      setTimeout(() => { const el = document.getElementById(id); if (el) el.classList.add('show'); }, k * 700);
+    });
+  }
+
+  isTransitioning = false;
+}
+
+function scrollToAct(i) { goToSection(i); }
+
+// ═══════════════════════════════════════════════════════
+//  INPUT HANDLING
+// ═══════════════════════════════════════════════════════
+let wheelCooldown = false;
+window.addEventListener('wheel', e => {
+  e.preventDefault();
+  if (wheelCooldown || isTransitioning) return;
+  if (Math.abs(e.deltaY) < 5) return;
+  wheelCooldown = true;
+  goToSection(currentSection + (e.deltaY > 0 ? 1 : -1));
+  setTimeout(() => { wheelCooldown = false; }, 700);
+}, { passive: false });
+
+window.addEventListener('keydown', e => {
+  if (isTransitioning) return;
+  if (e.key === 'ArrowDown' || e.key === 'PageDown') { e.preventDefault(); goToSection(currentSection + 1); }
+  if (e.key === 'ArrowUp'   || e.key === 'PageUp')   { e.preventDefault(); goToSection(currentSection - 1); }
+});
+
+let touchStartY = 0;
+window.addEventListener('touchstart', e => { touchStartY = e.touches[0].clientY; }, { passive: true });
+window.addEventListener('touchend', e => {
+  if (isTransitioning) return;
+  const dy = touchStartY - e.changedTouches[0].clientY;
+  if (Math.abs(dy) > 40) goToSection(currentSection + (dy > 0 ? 1 : -1));
+}, { passive: true });
+
+// ═══════════════════════════════════════════════════════
+//  ANIMATE
+// ═══════════════════════════════════════════════════════
+const clock = new THREE.Clock();
+const _vLook = new THREE.Vector3();
+
+function lerp(a, b, t) { return a + (b - a) * t; }
+function smoothstep(t) { return t * t * (3 - 2 * t); }
+
+function animate() {
+  requestAnimationFrame(animate);
+  const dt = clock.getDelta();
+  const elapsed = clock.getElapsedTime();
+
+  // Camera lerp
+  const lerpSpeed = 0.04;
+  camPos.lerp(targetPos, lerpSpeed);
+  camLook.lerp(targetLook, lerpSpeed);
+  camera.position.copy(camPos);
+  camera.lookAt(camLook);
+
+  // Gentle fill-light pulse
+  fillLight.intensity = 2.5 + Math.sin(elapsed * 0.7) * 0.5;
+  rimLight.intensity  = 1.5 + Math.sin(elapsed * 0.5 + 1) * 0.5;
+
+  // ── Bounding box reveal ──
+  if (bboxGroup.visible) {
+    bboxGroup.children.forEach((wire, i) => {
+      const delay = wire.userData.delay;
+      const t = Math.max(0, Math.min(1, (bboxReveal - delay) / 0.3));
+      wire.material.opacity = smoothstep(t) * 0.8;
+      wire.material.opacity += 0.1 * Math.sin(elapsed * 2 + i);
+    });
+  }
+
+  // ── Sigma 3D: scatter → assemble ──
+  if (sigmaGroup.visible) {
+    const pos = pGeo.attributes.position;
+    for (let i = 0; i < particleCount; i++) {
+      const t2 = smoothstep(Math.max(0, Math.min(1, sigmaT * particleCount / (i + 1))));
+      const eased = Math.min(1, sigmaT * 2);
+      pos.array[i*3]   = lerp(pPositions[i*3],   pOriginals[i*3],   eased);
+      pos.array[i*3+1] = lerp(pPositions[i*3+1], pOriginals[i*3+1], eased);
+      pos.array[i*3+2] = lerp(pPositions[i*3+2], pOriginals[i*3+2], eased);
+    }
+    pos.needsUpdate = true;
+    pMat.opacity = Math.min(1, sigmaT * 3) * (1.0 - Math.max(0, sigmaT - 0.85) * 6);
+    pMat.opacity = Math.max(0, pMat.opacity);
+
+    // Wireframe fades in when particles settle
+    chairWireMat.opacity = Math.max(0, (sigmaT - 0.7) / 0.3) * 0.9;
+    chairWireMat.opacity += 0.1 * Math.sin(elapsed * 3);
+
+    // Rotate wireframe slowly
+    chairWireLines.rotation.y = elapsed * 0.4;
+    particles.rotation.y = elapsed * 0.4;
+  }
+
+  // ── Robot arm: animate trajectory ──
+  if (armGroup.visible) {
+    trajMat.opacity = Math.min(1, trajT * 2) * 0.8;
+    ghostSphere.material.opacity = trajT > 0.1 ? 0.7 : 0;
+    if (trajT > 0) {
+      const pt = trajCurve.getPoint(Math.min(trajT, 1));
+      ghostSphere.position.copy(pt);
+      ghostSphere.scale.setScalar(1 + 0.3 * Math.sin(elapsed * 5));
+    }
+    // Arm parts fade in
+    armGroup.children.forEach(child => {
+      if (child.material) {
+        child.material.transparent = true;
+        child.material.opacity = Math.min(1, trajT * 3);
+      }
+    });
+    // Oscillate gripper
+    gL.rotation.z = 0.3 + Math.sin(elapsed * 2) * 0.15;
+    gR.rotation.z = -(0.3 + Math.sin(elapsed * 2) * 0.15);
+  }
+
+  // ── RL Orbs orbit ──
+  if (rlGroup.visible) {
+    const orbOpacity = Math.min(1, rlT * 2);
+    orbs.forEach((orb, i) => {
+      const angle = elapsed * 0.6 + orb.userData.phase;
+      orb.position.set(Math.cos(angle) * 2.2, Math.sin(angle * 0.3) * 0.5, Math.sin(angle) * 2.2);
+      orb.material.opacity = orbOpacity;
+      orb.children[0].material.opacity = orbOpacity * 0.5;
+      orb.children[0].rotation.x = elapsed;
+    });
+    rewardOrb.material.opacity = Math.min(1, (rlT - 0.3) * 3);
+    rewardOrb.scale.setScalar(1 + 0.15 * Math.sin(elapsed * 2));
+
+    // RL connecting lines
+    const lineVerts = [];
+    orbs.forEach(orb => { lineVerts.push(orb.position.x, orb.position.y, orb.position.z, 0, 0, 0); });
+    rlLineGeo.setAttribute('position', new THREE.Float32BufferAttribute(lineVerts, 3));
+    rlLineMat.opacity = orbOpacity * 0.4;
+  }
+
+  // Subtle furniture bob
+  const wobble = Math.sin(elapsed * 0.3) * 0.002;
+  furnitureGroup.position.y = wobble;
+
+  renderer.render(scene, camera);
+}
+
+animate();
+
+// ═══════════════════════════════════════════════════════
+//  RESIZE
+// ═══════════════════════════════════════════════════════
+window.addEventListener('resize', () => {
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+});
+
+// ═══════════════════════════════════════════════════════
+//  VIDEO THUMBNAILS
+// ═══════════════════════════════════════════════════════
+const VT = [
+  { color:'#f59e0b', action:'reach-grasp', armAngles:[0.8, -0.5] },
+  { color:'#10b981', action:'place-down',  armAngles:[0.2,  0.8] },
+  { color:'#00d4ff', action:'push-slide',  armAngles:[-0.6, 0.3] },
+  { color:'#a78bfa', action:'open-box',    armAngles:[0.5,  0.1] },
+  { color:'#f472b6', action:'pinch-lift',  armAngles:[0.9, -0.8] },
+];
+let vtFrame = 0;
+function drawVidThumbs() {
+  vtFrame++;
+  VT.forEach(({ color, armAngles }, i) => {
+    const c = document.getElementById('vc'+i);
+    if (!c || !c.offsetWidth) return;
+    c.width = c.offsetWidth || 130;
+    c.height = c.offsetHeight || 82;
+    const ctx = c.getContext('2d');
+    const W = c.width, H = c.height;
+
+    const g = ctx.createLinearGradient(0,0,0,H);
+    g.addColorStop(0, '#0a0f1e');
+    g.addColorStop(1, '#060a16');
+    ctx.fillStyle = g;
+    ctx.fillRect(0,0,W,H);
+
+    // Scanlines
+    for (let y=0;y<H;y+=3) {
+      ctx.fillStyle = 'rgba(0,0,0,0.15)';
+      ctx.fillRect(0,y,W,1);
+    }
+
+    // Playback line
+    const playX = ((vtFrame * 0.5 + i * 30) % W);
+    ctx.strokeStyle = color+'44';
+    ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(playX,0); ctx.lineTo(playX,H); ctx.stroke();
+
+    // Stick figure
+    ctx.save();
+    ctx.translate(W*0.35, H*0.55);
+    const animPhase = vtFrame * 0.04 + i;
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 1.5;
+    ctx.globalAlpha = 0.9;
+
+    // Head
+    ctx.beginPath(); ctx.arc(0,-22,6,0,Math.PI*2); ctx.stroke();
+    // Body
+    ctx.beginPath(); ctx.moveTo(0,-16); ctx.lineTo(0,0); ctx.stroke();
+    // Arms — animated
+    const a1 = armAngles[0] + Math.sin(animPhase)*0.3;
+    const a2 = armAngles[1] + Math.cos(animPhase)*0.3;
+    ctx.beginPath(); ctx.moveTo(0,-12); ctx.lineTo(Math.cos(a1)*14, -12+Math.sin(a1)*14); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(0,-12); ctx.lineTo(-Math.cos(a2)*12, -12+Math.sin(a2)*12); ctx.stroke();
+    // Legs
+    ctx.beginPath(); ctx.moveTo(0,0); ctx.lineTo(-7+Math.sin(animPhase)*4, 14); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(0,0); ctx.lineTo(7-Math.sin(animPhase)*4, 14); ctx.stroke();
+
+    // Object near hand
+    ctx.fillStyle = color+'55';
+    ctx.fillRect(Math.cos(a1)*14+2, -12+Math.sin(a1)*14-4, 7, 9);
+    ctx.strokeStyle = color;
+    ctx.strokeRect(Math.cos(a1)*14+2, -12+Math.sin(a1)*14-4, 7, 9);
+    ctx.restore();
+
+    // Frame counter bottom right
+    ctx.fillStyle = color+'aa';
+    ctx.font = '7px monospace';
+    ctx.fillText(`${String(((vtFrame + i*120) % 2400)).padStart(4,'0')}f`, W-34, H-4);
+  });
+  requestAnimationFrame(drawVidThumbs);
+}
+drawVidThumbs();
+
+document.querySelectorAll('.vthumb').forEach((el, i) => {
+  el.addEventListener('click', () => {
+    document.querySelectorAll('.vthumb').forEach(t => t.classList.remove('active'));
+    el.classList.add('active');
+  });
+});
+
+// ═══════════════════════════════════════════════════════
+//  RL DIAGRAM CANVAS (2D)
+// ═══════════════════════════════════════════════════════
+const rlCvs = document.getElementById('rl-canvas');
+const rlCtx = rlCvs.getContext('2d');
+let rlFrame = 0;
+function drawRLDiagram() {
+  rlFrame++;
+  const W = rlCvs.width = rlCvs.offsetWidth || 340;
+  const H = 260;
+  rlCvs.height = H;
+
+  rlCtx.clearRect(0,0,W,H);
+  const bg = rlCtx.createRadialGradient(W/2,H/2,10,W/2,H/2,H*0.7);
+  bg.addColorStop(0,'#0a1020');
+  bg.addColorStop(1,'#050810');
+  rlCtx.fillStyle = bg;
+  rlCtx.fillRect(0,0,W,H);
+
+  const cx = W/2, cy = H/2 - 10;
+  const R = 70;
+  const t = rlFrame * 0.02;
+
+  const nodeData = [
+    { angle: t,              color:'#00d4ff', label:'CAMERA',  value:'94%' },
+    { angle: t + 2.09,       color:'#a78bfa', label:'SENSOR',  value:'92%' },
+    { angle: t + 4.18,       color:'#f59e0b', label:'VIDEO',   value:'76%' },
+  ];
+
+  const nodePositions = nodeData.map(d => ({
+    x: cx + Math.cos(d.angle) * R,
+    y: cy + Math.sin(d.angle) * R * 0.55,
+    ...d
+  }));
+
+  // Draw connections to center
+  nodePositions.forEach(n => {
+    const grad = rlCtx.createLinearGradient(n.x,n.y,cx,cy);
+    grad.addColorStop(0, n.color+'80');
+    grad.addColorStop(1, '#10b98160');
+    rlCtx.strokeStyle = grad;
+    rlCtx.lineWidth = 1.5;
+    rlCtx.setLineDash([3,5]);
+    rlCtx.beginPath(); rlCtx.moveTo(n.x,n.y); rlCtx.lineTo(cx,cy); rlCtx.stroke();
+    rlCtx.setLineDash([]);
+  });
+
+  // Draw connecting ring
+  rlCtx.beginPath();
+  nodePositions.forEach((n,i) => {
+    if (i===0) rlCtx.moveTo(n.x,n.y); else rlCtx.lineTo(n.x,n.y);
+  });
+  rlCtx.closePath();
+  rlCtx.strokeStyle = 'rgba(100,150,200,0.15)';
+  rlCtx.lineWidth = 1;
+  rlCtx.stroke();
+
+  // Center reward node
+  const pulse = 1 + 0.15 * Math.sin(rlFrame * 0.1);
+  const gg = rlCtx.createRadialGradient(cx,cy,2,cx,cy,22*pulse);
+  gg.addColorStop(0,'rgba(16,185,129,0.9)');
+  gg.addColorStop(0.5,'rgba(16,185,129,0.3)');
+  gg.addColorStop(1,'rgba(16,185,129,0)');
+  rlCtx.fillStyle = gg;
+  rlCtx.beginPath(); rlCtx.arc(cx,cy,22*pulse,0,Math.PI*2); rlCtx.fill();
+  rlCtx.fillStyle = '#10b981';
+  rlCtx.beginPath(); rlCtx.arc(cx,cy,10,0,Math.PI*2); rlCtx.fill();
+  rlCtx.fillStyle = '#fff';
+  rlCtx.font = 'bold 7px monospace';
+  rlCtx.textAlign = 'center';
+  rlCtx.fillText('RL', cx, cy+3);
+
+  // Reward value
+  const reward = (0.75 + 0.1*Math.sin(rlFrame*0.07)).toFixed(3);
+  rlCtx.fillStyle = '#10b98188';
+  rlCtx.font = '8px monospace';
+  rlCtx.fillText('+'+reward, cx, cy+26);
+
+  // Draw nodes
+  nodePositions.forEach(n => {
+    // Glow
+    const glow = rlCtx.createRadialGradient(n.x,n.y,0,n.x,n.y,18);
+    glow.addColorStop(0, n.color+'66');
+    glow.addColorStop(1, 'transparent');
+    rlCtx.fillStyle = glow;
+    rlCtx.beginPath(); rlCtx.arc(n.x,n.y,18,0,Math.PI*2); rlCtx.fill();
+
+    rlCtx.fillStyle = n.color;
+    rlCtx.beginPath(); rlCtx.arc(n.x,n.y,9,0,Math.PI*2); rlCtx.fill();
+    rlCtx.fillStyle = '#fff';
+    rlCtx.font = 'bold 6px monospace';
+    rlCtx.textAlign = 'center';
+    rlCtx.fillText(n.label.slice(0,3), n.x, n.y+2);
+
+    rlCtx.fillStyle = n.color+'cc';
+    rlCtx.font = '7px monospace';
+    rlCtx.fillText(n.value, n.x, n.y+18);
+  });
+
+  // Wave bar at bottom
+  const barY = H-20;
+  rlCtx.beginPath();
+  for (let x=0;x<W;x++) {
+    const wv = Math.sin(x*0.05 + rlFrame*0.1)*4 + Math.sin(x*0.12 - rlFrame*0.07)*2;
+    if (x===0) rlCtx.moveTo(x, barY+wv); else rlCtx.lineTo(x, barY+wv);
+  }
+  rlCtx.strokeStyle = 'rgba(16,185,129,0.4)';
+  rlCtx.lineWidth = 1;
+  rlCtx.stroke();
+
+  requestAnimationFrame(drawRLDiagram);
+}
+drawRLDiagram();
+
+// ═══════════════════════════════════════════════════════
+//  CHAT
+// ═══════════════════════════════════════════════════════
+const CHAT_REPLIES = {
+  pick:    "Target located. Sigma 3D mesh generated in 84ms. Video dataset match: 12 demonstrations. Planning trajectory via learned prior...",
+  move:    "Computing displacement vector. Object mass: ~0.3kg. Camera tracking enabled. Moving with torque-feedback in loop.",
+  push:    "Push action queued. Surface friction estimated: 0.42. Video reference: 4 matching demonstrations. Executing with 14N force.",
+  put:     "Placement target confirmed. Clearance: 0.18m. Trajectory: 3 waypoints. Camera watching for placement success.",
+  grab:    "Grasp pose computed from surface normals. Optimal grip: parallel jaw at 0.11m width. Executing...",
+  default: "Processing... Scene context confirmed. I'll locate the object, build its 3D model, and plan the action from video memory.",
+};
+
+let chatReady = false;
+
+function sendChat() {
+  const inp = document.getElementById('chat-inp');
+  const text = inp.value.trim();
+  if (!text) return;
+  inp.value = '';
+
+  const body = document.getElementById('chat-body');
+
+  const uMsg = document.createElement('div');
+  uMsg.className = 'cmsg usr';
+  uMsg.innerHTML = `<div class="cmsg-label">Operator</div>${text}`;
+  body.appendChild(uMsg);
+  requestAnimationFrame(() => uMsg.classList.add('show'));
+
+  const thinking = document.createElement('div');
+  thinking.className = 'cmsg sys';
+  thinking.innerHTML = `<div class="cmsg-label">World Model</div><span style="color:var(--muted);font-style:italic">Planning...</span>`;
+  body.appendChild(thinking);
+  requestAnimationFrame(() => thinking.classList.add('show'));
+  body.scrollTop = body.scrollHeight;
+
+  const lower = text.toLowerCase();
+  let reply = CHAT_REPLIES.default;
+  if (lower.match(/pick|grab|take/)) reply = CHAT_REPLIES.pick;
+  else if (lower.match(/move|bring|slide/)) reply = CHAT_REPLIES.move;
+  else if (lower.match(/push/)) reply = CHAT_REPLIES.push;
+  else if (lower.match(/put|place|set/)) reply = CHAT_REPLIES.put;
+  else if (lower.match(/grasp|hold/)) reply = CHAT_REPLIES.grab;
+
+  setTimeout(() => {
+    thinking.innerHTML = `<div class="cmsg-label">World Model</div>${reply}`;
+    body.scrollTop = body.scrollHeight;
+  }, 1200);
+}
+
+document.getElementById('chat-inp').addEventListener('keydown', e => {
+  if (e.key === 'Enter') sendChat();
+});
+
+// Init — show first section
+actEls[0].classList.add('active-section');
+setTimeout(() => actEls[0].querySelectorAll('.card').forEach(el => el.classList.add('visible')), 300);
+</script>
+</body>
+</html>
